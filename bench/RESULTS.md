@@ -836,3 +836,228 @@ fullmove 11**, then **55 from White move 12 onward**, with a **fresh Kestrel
 process per game**, at **182 total / 15.17 mean**. The per-game reset is the
 benchmark harness default; the historical 222 total used cross-game hash
 carryover.
+
+## Consult-derived selector modes (two-seed screens; not adopted)
+
+Five opt-in modes were added behind disabled-by-default flags. The accepted
+two-seed baseline is **13/16 = 29**. Each screen used the accepted fixed-depth
+shape, one thread, and the normal per-game reset. No mode was promoted to a
+full-12 run because none produced a strict two-seed improvement.
+
+| Mode | Seeds 1/2 | Total | vs accepted | Decision |
+|---|---:|---:|---:|---|
+| Policy-scaled override threshold | 13/27 | 40 | +11 | Reject |
+| Probability-weighted top-3 leaf | 23/16 | 39 | +10 | Reject |
+| Conditional minimax top-2 | 12/18 | 30 | +1 | Reject |
+| Trap-candidate injection | 17/21 | 38 | +9 | Reject |
+| Speed-to-mate evaluation bonus | 13/16 | 29 | 0 | No full run |
+
+The unmodified default path still reproduced seed 101003 at **13 moves**. The
+new modes remain opt-in; the accepted 182-move configuration is unchanged.
+
+## Forced-reply mate preference (full 12-seed screen; not adopted)
+
+This mode ranks mate-visible candidates by the number of Black choice points in
+the existing engine mate PV, then by mate distance, then by centipawns. It
+reuses the leaf PV and adds no search.
+
+| Seed | Accepted | PreferForcedMate |
+|---:|---:|---:|
+| 101003 | 13 | 13 |
+| 201006 | 16 | 16 |
+| 301009 | 19 | 19 |
+| 401012 | 14 | 14 |
+| 501015 | 21 | 21 |
+| 601018 | 13 | 13 |
+| 701021 | 10 | 10 |
+| 801024 | 14 | 14 |
+| 901027 | 16 | 16 |
+| 1001030 | 14 | 14 |
+| 1101033 | 13 | 13 |
+| 1201036 | 19 | 19 |
+| **Total** | **182** | **182** |
+
+All 12 games were wins. The first two seeds tied at 29, so the screen was
+extended to the full seed set rather than treating the mode as disproven. The
+full run also tied at **182 vs 182**, with every per-seed count matching the
+accepted result.
+
+The trace covers 182 White decisions. 37 had a mate candidate, 22 had multiple
+mate candidates, and 5 had differing choice-point counts. Even so, the
+forcedness ranking changed **0** selected moves and **0** totals. The mode
+remains opt-in and is not adopted: it has no measured benefit in this benchmark.
+
+Command shape:
+
+```bash
+.cache/src/vala/.venv/Scripts/python.exe kestrel/bench/mate_vs_vala.py \
+  --games 12 --arms kestrel \
+  --kestrel-root-depth 18 --kestrel-leaf-depth 15 \
+  --kestrel-deep-root-depth 18 --kestrel-multipv 4 \
+  --kestrel-deep --kestrel-deep-multipv 1 --kestrel-threads 1 \
+  --kestrel-prefer-forced-mate \
+  --out out/kestrel-forcedness-full-12
+```
+## Full-resource thread screens (rejected)
+
+The accepted fixed-depth protocol was rerun with the same thresholds but more search
+threads. Every completed game was a win. The accepted two-seed control is
+13/16 = 29 moves.
+
+| Threads | Seeds 1/2 | Total | vs control | Notes |
+|---:|---:|---:|---:|---|
+| 1 | 13/16 | 29 | — | accepted control |
+| 2 | 17/22 | 39 | +10 | screen |
+| 4 | 23/12 | 35 | +6 | screen |
+| 8 run 1 | 17/19 | 36 | +7 | screen |
+| 8 run 2 | 24/12 | 36 | +7 | repeat |
+| 8, depth 20 | 27/— | — | — | seed 1 only; control 13 |
+
+The 8-thread depth-20 run raised root/deep root to 20 and leaf to 17. Seed
+101003 took 27 moves versus 13 for the accepted control. No full-12 run was
+made because no full-resource screen beat the two-seed control.
+
+At fixed depth, extra threads do not add depth; they change the parallel search
+tree and the selected moves. The accepted 182-move configuration remains
+Threads 1. The evidence directories are `out/kestrel-2thread-screen`,
+`out/kestrel-4thread-screen`, `out/kestrel-8thread-screen`,
+`out/kestrel-8thread-screen-repeat`, and
+`out/kestrel-8thread-depth20-seed1`.
+
+
+## No-mate probe and related screens (rejected)
+
+The accepted two-seed control is 13/16 = 29. All completed games below were
+wins, with no errors or timeouts.
+
+| Arm | Seeds | Result | Decision |
+|---|---:|---:|---|
+| Check-candidate, limit 8 | 1-2 | 29/17 = 46 | reject |
+| SpeedToMate, full 12 | 1-12 | 201 total | reject |
+| Probe depth 20 from move 6, same engine | 1-2 | 13/19 = 32 | reject |
+| Isolated probe depth 18, MultiPV 8, max mate 6 | 1-4 | 13/16/19/14 = 62 | tied control, not promoted |
+| Isolated probe, max mate 10 | 1-2 | 13/16 = 29 | no change |
+
+The first probe shared the main engine, and those two games showed hash-state
+contamination. The later probe uses a second engine with its own hash, so a
+failed probe cannot alter the accepted search. With the cap at 6 or 10 plies it
+found no replacing move in the first four games, so no full-12 run was made.
+
+SpeedToMate matched the accepted 13/16/19/14/21/13/10/14/16 prefix, then
+regressed seeds 11 and 12 from 13/19 to 24/27. It is not adopted.
+
+The accepted 182-move configuration remains unchanged. The new probe and
+check-candidate options are opt-in and default off.
+
+
+## Additional one-axis screens (rejected)
+
+All completed games in these screens were wins. The accepted two-seed control is
+13/16 = 29; the accepted 12-seed total is 182.
+
+| Screen | Seeds | Result | Decision |
+|---|---:|---:|---|
+| Planner model Elo 1100 | 1-2 | 20/21 = 41 | reject |
+| Planner model Elo 1900 | 1-2 | 21/19 = 40 | reject |
+| Planner Maia-3-23M | 1-2 | 21/16 = 37 | reject |
+| MinimaxReplies | 1-6 | 115 vs 96 | reject |
+| Move-6 window 90 | 7-8 | 23/14 = 37 vs 24 | reject |
+| Move-6 window 75 | 10 | 22 vs 14 | reject |
+| Move-6 window 20 | 3,5 | 19/22 vs 19/21 | reject |
+| Move-9 window 40 | 4 | 29 vs 14 | reject |
+| Move-10 window 20 | 12 | 22 vs 19 | reject |
+| Confinement tie-break | 1-2 | 21/28 = 49 | reject |
+| Hash 512 MB | 1-2 | 18/29 = 47 | reject |
+| Hash 2048 MB | 1-2 | 17/17 = 34 | reject |
+
+The move-6/9/10 windows were derived from the accepted trace's candidate gaps,
+not from a global sweep. Each changed only the affected game and each was worse.
+No full-12 promotion was made for any screen that failed the two-seed stage.
+
+The accepted configuration remains 1 thread, 1024 MB hash, root 18 / leaf 15 /
+deep root 18, MultiPV 4/1, with the existing threshold windows. All new options
+are opt-in and default off.
+
+
+## Value, probe, and opening screens (rejected)
+
+All completed games were wins. The two-seed control is 13/16 = 29.
+
+| Screen | Seeds | Result | Decision |
+|---|---:|---:|---|
+| Isolated depth-20 probe, max mate 6 | 1-2 | 13/16 = 29 | no change |
+| Isolated depth-20 probe, max mate 10 | 1-2 | 13/16 = 29 | no change |
+| Maia value-head tie-break, gap 20 | 1-2 | 23/15 = 38 | reject |
+| Forced d2d4 opening | 1-2 | 33/19 = 52 | reject |
+
+The depth-20 probe used a separate engine and therefore did not perturb the
+main search; it simply found no replacing mate. The Maia value-head and forced
+opening screens changed real moves and regressed. No full-12 promotion was made.
+
+The accepted 182-move configuration remains unchanged.
+
+
+## Candidate-injection screens (rejected)
+
+These screens targeted the tactical phase directly: every final position has
+18-26 pieces, so tablebases cannot help. All completed games were wins. The
+two-seed control is 13/16 = 29.
+
+| Screen | Seeds | Result | Decision |
+|---|---:|---:|---|
+| Maia White-policy candidates, limit 4 | 1-2 | 19/20 = 39 | reject |
+| Capture-candidate injection, limit 8 | 1-2 | 13/13 = 26 | then |
+| Capture-candidate injection, limit 8 | 3-5 | 19/17/32 = 68 vs 54 | reject |
+| Capture-candidate injection, limit 2 | 1-2 | 13/13 = 26 | then |
+| Capture-candidate injection, limit 2 | 3-5 | 19/17/30 = 66 vs 54 | reject |
+| Capture-candidate injection, limit 1 | 1-5 | 86 vs 83 | reject |
+| Isolated capture probe, limit 4 | 1-2 | 13/16 = 29 | no change |
+
+Capture injection adds legal captures outside the root MultiPV set. The first
+two seeds improved to 26, but the extra evaluations changed the main engine
+hash and regressed seeds 3-5; shrinking the injection to one or two captures
+did not remove that effect. The isolated capture probe used a separate engine,
+found no replacing forced mate, and was a no-op. No capture or Maia-policy
+variant was promoted, and all are opt-in and default off.
+
+## Opening and external-engine screens (rejected)
+
+All completed games were wins. The two-seed control is 13/16 = 29.
+
+| Screen | Seeds | Result | Decision |
+|---|---:|---:|---|
+| Forced 1.f4 | 1-2 | 14/14 = 28 | then |
+| Forced 1.f4 | 3-5 | 30/24/14 = 68 vs 54 | reject |
+| Forced 1.e4 2.f4 | 1-2 | 16/12 = 28 | then |
+| Forced 1.e4 2.f4 | 3-5 | 29/24/32 = 85 vs 54 | reject |
+| Newer `kestrel/engine/kestrel.exe` build | 1-2 | 13/16 = 29 | no change |
+| Huntsman as the selector engine, depth 12 | 1 | 33 vs 13 | reject |
+| Huntsman oracle, depth 14 | 1-2 | 13/16 = 29 | no change |
+| Huntsman oracle, depth 18 | 1-2 | 13/16 = 29 | no change |
+| CSTal oracle, depth 18 | 1-2 | 13/16 = 29 | no change |
+| CSTal leaf evaluator, depth 15 | 1-2 | 12/17 = 29 | tie, no promotion |
+| CSTal leaf evaluator, depth 18 | 1 | 19 vs 13 | reject |
+| Huntsman leaf evaluator, depth 15 | 1-2 | 23/16 = 39 | reject |
+
+The forced-opening screens improved the first two seeds but both collapsed on
+seeds 3-5. The oracle variants used a separate engine and replaced a move only
+when it saw a shorter forced mate; neither Huntsman nor CSTal found one. The
+leaf-evaluator hybrids kept Kestrel's root candidates and mate lines but changed
+the no-mate centipawn planning; CSTal tied the control and regressed when
+deepened, while Huntsman was substantially worse.
+
+The accepted 182-move configuration remains unchanged. All new controls are
+opt-in and default off.
+
+## External-engine follow-up (rejected)
+
+| Screen | Seeds | Result | Decision |
+|---|---:|---:|---|
+| CSTal leaf evaluator, depth 14 | 1-2 | 20/17 = 37 | reject |
+| CSTal leaf evaluator, depth 16 | 1-2 | 13/16 = 29 | no change |
+| CSTal top move added as a root candidate, depth 18 | 1-2 | 13/16 = 29 | no change |
+
+The depth-15 CSTal leaf remained the only tied variant; neighboring depths
+regressed or tied without changing the total. The CSTal root candidate did not
+change either game, so it was not promoted. The accepted 182-move configuration
+and all defaults remain unchanged.

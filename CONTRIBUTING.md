@@ -19,6 +19,13 @@ Build from the repository root:
 make
 ```
 
+To prepare the full Maia-aware Kestrel (engine, Python environment, and
+checkpoint), also run:
+
+```bash
+python setup_full.py
+```
+
 Run the UCI smoke test on Windows:
 
 ```powershell
@@ -32,6 +39,12 @@ For engine changes, also run the built-in benchmark and a perft check:
 ./engine/kestrel.exe perft 5
 ```
 
+Run the Python selector tests from the repository root:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
 Please include the compiler, platform, and commands you used in the pull
 request description.
 
@@ -40,8 +53,9 @@ request description.
 - Keep each change focused and explain why it is needed.
 - Preserve the UCI option names and behavior unless the change is intentional
   and documented.
-- Do not commit build products to `engine/`. The checked-in binary belongs in
-  `bin/` and should be updated only for a deliberate release.
+- Do not commit build products to `engine/`, `.venv/`, or `.cache/`. The
+  checked-in binary belongs in `bin/` and should be updated only for a
+  deliberate release.
 - Update `README.md` or `SHA256SUMS` when the packaged binary changes.
 
 ## License

@@ -5,14 +5,13 @@ plays Black by sampling its policy.  Each game seed is reused for every arm, so
 the opponent model and the random stream are matched as closely as possible.
 The score is moves-to-mate on wins, not centipawns and not raw strength.
 
-Run from the Checky workspace with Vala's environment:
+Run from the Kestrel repository root with the Maia-3 environment:
 
-    .cache/src/vala/.venv/Scripts/python.exe \
-      kestrel/bench/mate_vs_vala.py --games 8 --arms kestrel,vala
+    .venv/Scripts/python.exe bench/mate_vs_vala.py --games 12 --arms kestrel
 
-This is an experimental harness, not a release binary.  It intentionally imports
-Vala from ``--vala-root`` so the Vala side is the project's real selector, not a
-reimplementation.
+Kestrel-only runs need only ``mate/requirements.txt`` and the Maia-3 checkpoint.
+The optional Vala arm requires a separate Vala checkout passed with
+``--vala-root`` and is imported only when requested.
 """
 
 from __future__ import annotations
@@ -29,9 +28,9 @@ from pathlib import Path
 
 import chess
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_KESTREL = ROOT / "kestrel" / "bin" / "windows-x86_64" / "kestrel-0.1.0-avx2.exe"
-DEFAULT_VALA = ROOT / ".cache" / "src" / "vala"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_KESTREL = REPO_ROOT / "bin" / "windows-x86_64" / "kestrel-0.1.0-avx2.exe"
+DEFAULT_VALA = REPO_ROOT.parent / ".cache" / "src" / "vala"
 
 
 @dataclass
@@ -52,10 +51,12 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--games", type=int, default=8)
     p.add_argument("--start-game", type=int, default=1)
-    p.add_argument("--arms", default="kestrel,vala")
+    p.add_argument("--arms", default="kestrel")
     p.add_argument("--kestrel", type=Path, default=DEFAULT_KESTREL)
     p.add_argument("--vala-root", type=Path, default=DEFAULT_VALA)
     p.add_argument("--opp-elo", type=int, default=1500)
+    p.add_argument("--kestrel-model-elo", type=int, default=0)
+    p.add_argument("--kestrel-model", default="maia3-5m")
     p.add_argument("--seed", type=int, default=1000)
     p.add_argument("--max-plies", type=int, default=180)
     p.add_argument("--game-timeout", type=float, default=None)
@@ -65,6 +66,39 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--kestrel-multipv", type=int, default=4)
     p.add_argument("--kestrel-deep", action="store_true")
     p.add_argument("--kestrel-deep-multipv", type=int, default=1)
+    p.add_argument("--kestrel-weighted-top-k", type=int, default=0)
+    p.add_argument("--kestrel-minimax-replies", action="store_true")
+    p.add_argument("--kestrel-policy-scaled-threshold", action="store_true")
+    p.add_argument("--kestrel-policy-consistent-override", action="store_true")
+    p.add_argument("--kestrel-trap-only-override", action="store_true")
+    p.add_argument("--kestrel-check-candidate", action="store_true")
+    p.add_argument("--kestrel-check-limit", type=int, default=8)
+    p.add_argument("--kestrel-capture-candidate", action="store_true")
+    p.add_argument("--kestrel-capture-limit", type=int, default=8)
+    p.add_argument("--kestrel-capture-probe", action="store_true")
+    p.add_argument("--kestrel-capture-probe-limit", type=int, default=8)
+    p.add_argument("--kestrel-confinement-tiebreak", action="store_true")
+    p.add_argument("--kestrel-confinement-gap", type=int, default=10)
+    p.add_argument("--kestrel-maia-value-tiebreak", action="store_true")
+    p.add_argument("--kestrel-maia-value-gap", type=int, default=20)
+    p.add_argument("--kestrel-force-first-move", default="")
+    p.add_argument("--kestrel-force-moves", default="")
+    p.add_argument("--kestrel-oracle", type=Path, default=None)
+    p.add_argument("--kestrel-oracle-depth", type=int, default=14)
+    p.add_argument("--kestrel-oracle-ms", type=int, default=0)
+    p.add_argument("--kestrel-oracle-after", type=int, default=0)
+    p.add_argument("--kestrel-oracle-candidate", action="store_true")
+    p.add_argument("--kestrel-leaf-engine", type=Path, default=None)
+    p.add_argument("--kestrel-maia-candidate-limit", type=int, default=0)
+    p.add_argument("--kestrel-speed-to-mate", action="store_true")
+    p.add_argument("--kestrel-prefer-forced-mate", action="store_true")
+    p.add_argument("--kestrel-trap-candidate", action="store_true")
+    p.add_argument("--kestrel-trap-scan-depth", type=int, default=12)
+    p.add_argument("--kestrel-trap-scan-ms", type=int, default=100)
+    p.add_argument("--kestrel-trap-scan-multipv", type=int, default=20)
+    p.add_argument("--kestrel-trap-limit", type=int, default=10)
+    p.add_argument("--kestrel-trap-max-gap-cp", type=int, default=100)
+    p.add_argument("--kestrel-trap-min-gain-cp", type=int, default=100)
     p.add_argument("--kestrel-override-min-cp", type=int, default=50)
     p.add_argument("--kestrel-late-after", type=int, default=12)
     p.add_argument("--kestrel-late-override-min-cp", type=int, default=55)
@@ -74,6 +108,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--kestrel-micro-after", type=int, default=5)
     p.add_argument("--kestrel-micro-before", type=int, default=5)
     p.add_argument("--kestrel-micro-override-min-cp", type=int, default=56)
+    p.add_argument("--kestrel-six-after", type=int, default=6)
+    p.add_argument("--kestrel-six-before", type=int, default=6)
+    p.add_argument("--kestrel-six-override-min-cp", type=int, default=0)
     p.add_argument("--kestrel-mid-after", type=int, default=7)
     p.add_argument("--kestrel-mid-before", type=int, default=8)
     p.add_argument("--kestrel-mid-override-min-cp", type=int, default=45)
@@ -84,7 +121,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--kestrel-root-depth", type=int, default=None)
     p.add_argument("--kestrel-leaf-depth", type=int, default=None)
     p.add_argument("--kestrel-deep-root-depth", type=int, default=None)
+    p.add_argument("--kestrel-probe-depth", type=int, default=0)
+    p.add_argument("--kestrel-probe-after", type=int, default=0)
+    p.add_argument("--kestrel-probe-multipv", type=int, default=0)
+    p.add_argument("--kestrel-probe-max-mate", type=int, default=0)
     p.add_argument("--kestrel-threads", type=int, default=8)
+    p.add_argument("--kestrel-hash", type=int, default=1024)
     p.add_argument(
         "--kestrel-reset-per-game",
         action=argparse.BooleanOptionalAction,
@@ -94,7 +136,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--vala-leaf-ms", type=int, default=35)
     p.add_argument("--vala-vala-ms", type=int, default=35)
     p.add_argument("--vala-pool", type=int, default=8)
-    p.add_argument("--out", type=Path, default=ROOT / "out" / "kestrel-mate")
+    p.add_argument("--out", type=Path, default=REPO_ROOT / "out" / "kestrel-mate")
     return p.parse_args()
 
 
@@ -116,10 +158,12 @@ def play_game(
     seed: int,
     *,
     model,
+    kestrel_model,
     kestrel,
     vala,
     opp_elo: int,
     max_plies: int,
+    model_elo: int | None = None,
     move_log=None,
     game_timeout: float | None = None,
 ) -> Row:
@@ -136,7 +180,9 @@ def play_game(
         if board.turn == chess.WHITE:
             try:
                 if arm.startswith("kestrel"):
-                    choice = kestrel.choose(board, model, human_elo=opp_elo)
+                    choice = kestrel.choose(
+                        board, kestrel_model, human_elo=model_elo or opp_elo
+                    )
                     move = choice.move if choice else None
                 elif arm == "vala":
                     move, _info = vala(board)
@@ -214,8 +260,8 @@ def mean(xs: list[float]) -> float:
 
 
 def summary(rows: list[Row]) -> str:
-    lines = ["# Kestrel mate-aware vs Vala", ""]
-    lines.append("Both arms play White against Maia-3; lower moves-to-mate is better.")
+    lines = ["# Kestrel mate-aware vs Maia-3", ""]
+    lines.append("White arms play against Maia-3; lower moves-to-mate is better.")
     lines.append("")
     lines.append("| Arm | n | Wins | Losses | Draws | Errors | Mean moves | Median | Best | Worst |")
     lines.append("|---|---|---|---|---|---|---|---|---|---|")
@@ -256,16 +302,23 @@ def main() -> None:
         args.move_log.parent.mkdir(parents=True, exist_ok=True)
         move_log = args.move_log.open("w", encoding="utf-8")
 
-    sys.path.insert(0, str(args.vala_root))
-    from vala.bot import vala_move
-    from vala.maia import make_predictor
-    from vala.pool import PatriciaPool
-
-    sys.path.insert(0, str(ROOT / "kestrel" / "mate"))
+    sys.path.insert(0, str(REPO_ROOT / "mate"))
     from kestrel_mate import KestrelMate
+    from maia3_model import Maia3Opponent
 
-    print(f"loading Maia-3 (CPU) from {args.vala_root}", flush=True)
-    model = make_predictor("maia3-5m", device="cpu")
+    vala_move = None
+    PatriciaPool = None
+    if "vala" in args.arms:
+        sys.path.insert(0, str(args.vala_root))
+        from vala.bot import vala_move
+        from vala.pool import PatriciaPool
+
+    print("loading Maia-3 (CPU)", flush=True)
+    model = Maia3Opponent("maia3-5m", device="cpu")
+    kestrel_model = model
+    if args.kestrel_model != "maia3-5m":
+        print(f"loading Kestrel planner model {args.kestrel_model}", flush=True)
+        kestrel_model = Maia3Opponent(args.kestrel_model, device="cpu")
 
     def make_kestrel() -> KestrelMate:
         return KestrelMate(
@@ -284,6 +337,9 @@ def main() -> None:
             micro_after=args.kestrel_micro_after,
             micro_before=args.kestrel_micro_before,
             micro_override_min_cp=args.kestrel_micro_override_min_cp,
+            six_after=args.kestrel_six_after,
+            six_before=args.kestrel_six_before,
+            six_override_min_cp=args.kestrel_six_override_min_cp or None,
             mid_after=args.kestrel_mid_after,
             mid_before=args.kestrel_mid_before,
             mid_override_min_cp=args.kestrel_mid_override_min_cp,
@@ -294,7 +350,49 @@ def main() -> None:
             root_depth=args.kestrel_root_depth,
             leaf_depth=args.kestrel_leaf_depth,
             deep_root_depth=args.kestrel_deep_root_depth,
+            probe_depth=args.kestrel_probe_depth or None,
+            probe_after=args.kestrel_probe_after,
+            probe_multipv=args.kestrel_probe_multipv or None,
+            probe_max_mate=args.kestrel_probe_max_mate,
             threads=args.kestrel_threads,
+            hash_mb=args.kestrel_hash,
+            weighted_top_k=args.kestrel_weighted_top_k,
+            minimax_replies=args.kestrel_minimax_replies,
+            policy_scaled_threshold=args.kestrel_policy_scaled_threshold,
+            policy_consistent_override=args.kestrel_policy_consistent_override,
+            trap_only_override=args.kestrel_trap_only_override,
+            check_candidate=args.kestrel_check_candidate,
+            check_limit=args.kestrel_check_limit,
+            capture_candidate=args.kestrel_capture_candidate,
+            capture_limit=args.kestrel_capture_limit,
+            capture_probe=args.kestrel_capture_probe,
+            capture_probe_limit=args.kestrel_capture_probe_limit,
+            confinement_tiebreak=args.kestrel_confinement_tiebreak,
+            confinement_gap=args.kestrel_confinement_gap,
+            maia_value_tiebreak=args.kestrel_maia_value_tiebreak,
+            maia_value_gap=args.kestrel_maia_value_gap,
+            force_first_move=args.kestrel_force_first_move or None,
+            force_move_sequence=tuple(
+                move.strip() for move in args.kestrel_force_moves.split(",") if move.strip()
+            ),
+            oracle_path=str(args.kestrel_oracle) if args.kestrel_oracle else None,
+            oracle_depth=args.kestrel_oracle_depth,
+            oracle_ms=args.kestrel_oracle_ms,
+            oracle_after=args.kestrel_oracle_after,
+            oracle_candidate=args.kestrel_oracle_candidate,
+            leaf_engine_path=(
+                str(args.kestrel_leaf_engine) if args.kestrel_leaf_engine else None
+            ),
+            maia_candidate_limit=args.kestrel_maia_candidate_limit,
+            speed_to_mate=args.kestrel_speed_to_mate,
+            prefer_forced_mate=args.kestrel_prefer_forced_mate,
+            trap_candidate=args.kestrel_trap_candidate,
+            trap_scan_depth=args.kestrel_trap_scan_depth or None,
+            trap_scan_ms=args.kestrel_trap_scan_ms,
+            trap_scan_multipv=args.kestrel_trap_scan_multipv,
+            trap_limit=args.kestrel_trap_limit,
+            trap_max_gap_cp=args.kestrel_trap_max_gap_cp,
+            trap_min_gain_cp=args.kestrel_trap_min_gain_cp,
         )
 
     kestrel = None
@@ -335,10 +433,12 @@ def main() -> None:
                     game,
                     seed,
                     model=model,
+                    kestrel_model=kestrel_model,
                     kestrel=kestrel,
                     vala=vala,
                     opp_elo=args.opp_elo,
                     max_plies=args.max_plies,
+                    model_elo=args.kestrel_model_elo or None,
                     move_log=move_log,
                     game_timeout=args.game_timeout,
                 )

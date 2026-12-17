@@ -1,10 +1,10 @@
 """Maia-3 (Chessformer) opponent model for the Kestrel mate-aware mode.
 
 This is a thin adapter over the ``maia3`` package.  Kestrel does not bundle the
-model or the checkpoint; both are external research assets from CSSLab.  The
-adapter only exposes the two methods the selector needs:
+model or the checkpoint; both are external research assets from CSSLab.  The adapter exposes the methods the selector and benchmark need:
 
     predict(board, elo_self, elo_oppo) -> ({uci: probability}, win_probability)
+    predict_batch(boards, elos_self, elos_oppo) -> list of predict results
     sample(board, elo_self, elo_oppo, rng, temperature) -> chess.Move | None
 
 Maia-3: https://github.com/CSSLab/maia3
@@ -12,10 +12,17 @@ Maia-3: https://github.com/CSSLab/maia3
 
 from __future__ import annotations
 
+import os
 from collections import deque
+from pathlib import Path
 from types import SimpleNamespace
 
 import chess
+
+# Keep the downloaded Maia-3 checkpoint inside this repository by default.
+# An explicit HF_HOME or HF_HUB_CACHE set by the user still takes precedence.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("HF_HOME", str(_REPO_ROOT / ".cache" / "hf"))
 
 ELO_MIN, ELO_MAX = 600, 2600
 
@@ -133,6 +140,18 @@ class Maia3Opponent:
             if idx is not None:
                 out[uci] = float(probs[idx])
         return out, float(value)
+
+    def predict_batch(
+        self,
+        boards: list[chess.Board],
+        elos_self: list[int],
+        elos_oppo: list[int],
+    ) -> list[tuple[dict[str, float], float]]:
+        """Batch interface used by the optional Vala benchmark arm."""
+        return [
+            self.predict(board, int(elo_self), int(elo_oppo))
+            for board, elo_self, elo_oppo in zip(boards, elos_self, elos_oppo)
+        ]
 
     def sample(
         self,
